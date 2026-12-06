@@ -56,13 +56,20 @@ export default function LoginPage() {
     if (lower.includes('rate limit') || lower.includes('too many requests')) {
       return 'Çok fazla deneme yapıldı. Lütfen biraz bekleyin.'
     }
+    if (
+      lower.includes('failed to fetch') ||
+      lower.includes('load failed') ||
+      lower.includes('network') ||
+      lower.includes('fetch failed')
+    ) {
+      return 'Sunucuya bağlanılamadı. İnternet bağlantınızı ve Supabase ayarlarınızı kontrol edin.'
+    }
     return errorMsg || 'İşlem gerçekleştirilemedi.'
   }
 
   // GİRİŞ YAP
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
-    console.log('[LoginPage] handleLogin triggered:', { loginEmail, passLen: loginPassword?.length })
     setLoginEmailError(null)
     setLoginPasswordError(null)
     setLoginGeneralError(null)
@@ -102,7 +109,6 @@ export default function LoginPage() {
         email: trimmedEmail,
         password: loginPassword,
       })
-      console.log('[LoginPage] signIn result:', { hasSession: Boolean(data?.session), error: error?.message })
 
       if (error) {
         const message = translateError(error.message)
