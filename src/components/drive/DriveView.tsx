@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input'
 import { IconButton } from '@/components/ui/icon-button'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Kbd } from '@/components/ui/kbd'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -131,6 +132,7 @@ export function DriveView({
   // Drag & Drop + Upload state
   const [isDragging, setIsDragging] = useState(false)
   const dragCounterRef = useRef(0)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const folderInputRef = useRef<HTMLInputElement>(null)
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([])
@@ -256,16 +258,64 @@ export function DriveView({
     }
   }
 
-  // Escape ile seçimi temizle
+  const hasOpenDialog =
+    createFolderOpen ||
+    renameTarget !== null ||
+    moveTargets.length > 0 ||
+    shareTarget !== null ||
+    previewTarget !== null ||
+    detailsTarget !== null ||
+    trashTargets.length > 0 ||
+    permDeleteTargets.length > 0 ||
+    emptyTrashOpen
+
+  // Klavye kısayolları: Cmd/Ctrl+K (Ara), F2 (Yeniden adlandır), Delete/Backspace (Sil), Escape (Seçimi temizle)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape' && selectedIds.size > 0) {
+      const target = e.target as HTMLElement | null
+      const isEditable =
+        target?.tagName === 'INPUT' ||
+        target?.tagName === 'TEXTAREA' ||
+        target?.isContentEditable
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        searchInputRef.current?.focus()
+        searchInputRef.current?.select()
+        return
+      }
+
+      if (hasOpenDialog) return
+
+      if (e.key === 'Escape' && selectedIds.size > 0 && !isEditable) {
         setSelectedIds(new Set())
+        return
+      }
+
+      if (isEditable) return
+
+      if (e.key === 'F2' && !isTrash && selectedDriveItems.length === 1) {
+        e.preventDefault()
+        setRenameTarget(selectedDriveItems[0])
+        return
+      }
+
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        selectedDriveItems.length > 0
+      ) {
+        e.preventDefault()
+        if (isTrash) {
+          setPermDeleteTargets(selectedDriveItems)
+        } else {
+          setTrashTargets(selectedDriveItems)
+        }
       }
     }
+
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [selectedIds.size])
+  }, [hasOpenDialog, isTrash, selectedIds.size, selectedDriveItems])
 
   // ---------------------------------------------------------------------------
   // DOSYA VE KLASÖR YÜKLEME (Buton + Sürükle-Bırak)
@@ -835,6 +885,7 @@ export function DriveView({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <div className="w-full sm:w-52 relative">
             <Input
+              ref={searchInputRef}
               placeholder="Dosyalarda ara..."
               value={searchQuery}
               onChange={(e) => handleSearchChange(e.target.value)}
@@ -849,7 +900,9 @@ export function DriveView({
                   >
                     <X className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </button>
-                ) : undefined
+                ) : (
+                  <Kbd className="hidden sm:inline-flex">⌘K</Kbd>
+                )
               }
             />
           </div>

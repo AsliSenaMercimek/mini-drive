@@ -40,7 +40,7 @@ export function UploadPanel({
   return (
     <div
       className={cn(
-        "fixed bottom-4 right-4 z-40 w-80 rounded-[8px] border border-border-default bg-bg-surface text-text-primary shadow-dropdown transition-all animate-in slide-in-from-bottom-2",
+        "fixed bottom-4 right-4 z-40 w-80 max-w-[calc(100vw-2rem)] rounded-[8px] border border-border-default bg-bg-surface text-text-primary shadow-dropdown transition-all animate-in slide-in-from-bottom-2",
         className
       )}
     >

@@ -161,7 +161,7 @@ export function ShareDialog({ item, open, onOpenChange }: ShareDialogProps) {
         </DialogHeader>
 
         <form onSubmit={handleAddShare} className="space-y-3 pt-1">
-          <div className="flex items-start gap-2">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-start gap-2">
             <div className="flex-1 min-w-0">
               <Input
                 type="email"
@@ -180,7 +180,7 @@ export function ShareDialog({ item, open, onOpenChange }: ShareDialogProps) {
               )}
             </div>
 
-            <div className="w-28 shrink-0">
+            <div className="w-full sm:w-28 shrink-0">
               <Select
                 value={role}
                 onValueChange={(v) => setRole(v as 'viewer' | 'editor')}
