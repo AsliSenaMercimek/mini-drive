@@ -18,28 +18,29 @@ import type { DriveItem } from '@/lib/drive/items'
 import { listUserFolders, type FolderOption } from '@/lib/drive/actions'
 
 interface MoveDialogProps {
-  item: DriveItem | null
+  items: DriveItem[]
   open: boolean
   onOpenChange: (open: boolean) => void
-  onSubmit: (item: DriveItem, targetParentId: string | null) => Promise<string | null>
+  onSubmit: (items: DriveItem[], targetParentId: string | null) => Promise<string | null>
 }
 
 export function MoveDialog({
-  item,
+  items,
   open,
   onOpenChange,
   onSubmit,
 }: MoveDialogProps) {
+  const initialParentId = items.length === 1 ? items[0].parent_id : null
   const [folders, setFolders] = useState<FolderOption[]>([])
   const [selectedParentId, setSelectedParentId] = useState<string | null>(
-    item?.parent_id ?? null
+    initialParentId
   )
-  const [fetching, setFetching] = useState(Boolean(open && item))
+  const [fetching, setFetching] = useState(Boolean(open && items.length > 0))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    if (!open || !item) return
+    if (!open || items.length === 0) return
     let cancelled = false
 
     listUserFolders().then((res) => {
@@ -55,14 +56,15 @@ export function MoveDialog({
     return () => {
       cancelled = true
     }
-  }, [open, item])
+  }, [open, items.length])
 
-  // Eğer taşınan öğe klasörse kendisini ve tüm alt klasörlerini hedef listesinden çıkar
+  // Taşınan klasörleri ve tüm alt klasörlerini hedef listesinden çıkar
   const availableFolders = useMemo(() => {
-    if (!item) return []
-    if (item.kind !== 'folder') return folders
+    if (items.length === 0) return []
+    const folderIds = items.filter((i) => i.kind === 'folder').map((i) => i.id)
+    if (folderIds.length === 0) return folders
 
-    const excluded = new Set<string>([item.id])
+    const excluded = new Set<string>(folderIds)
     let added = true
     while (added) {
       added = false
@@ -75,18 +77,18 @@ export function MoveDialog({
     }
 
     return folders.filter((f) => !excluded.has(f.id))
-  }, [folders, item])
+  }, [folders, items])
 
   async function handleConfirm() {
-    if (!item) return
-    if (selectedParentId === item.parent_id) {
+    if (items.length === 0) return
+    if (items.length === 1 && selectedParentId === items[0].parent_id) {
       onOpenChange(false)
       return
     }
 
     setSaving(true)
     setError(null)
-    const err = await onSubmit(item, selectedParentId)
+    const err = await onSubmit(items, selectedParentId)
     setSaving(false)
 
     if (err) {
@@ -96,14 +98,17 @@ export function MoveDialog({
     }
   }
 
+  const descriptionText =
+    items.length === 1
+      ? `"${items[0].name}" için hedef klasörü seçin.`
+      : `${items.length} öğe için hedef klasörü seçin.`
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Konum seç</DialogTitle>
-          <DialogDescription>
-            {item ? `"${item.name}" için hedef klasörü seçin.` : ''}
-          </DialogDescription>
+          <DialogDescription>{descriptionText}</DialogDescription>
         </DialogHeader>
 
         <div className="py-2 space-y-2">

@@ -13,11 +13,30 @@ import {
   AlertCircle,
   Trash2,
   X,
+  ArrowUp,
+  ArrowDown,
+  ChevronDown,
+  FileUp,
+  FolderUp,
 } from 'lucide-react'
 import { Breadcrumb, BreadcrumbItem } from '@/components/ui/breadcrumb'
 import { Input } from '@/components/ui/input'
 import { IconButton } from '@/components/ui/icon-button'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { EmptyState } from '@/components/ui/empty-state'
 import { FileRow, FileItem } from '@/components/ui/file-row'
 import { FileCard } from '@/components/ui/file-card'
@@ -30,6 +49,20 @@ import {
   formatFileSize,
   formatDate,
 } from '@/lib/drive/items'
+import {
+  SortField,
+  SortDirection,
+  FileTypeFilter,
+  FILE_TYPE_FILTER_OPTIONS,
+  matchesTypeFilter,
+  sortDriveItems,
+} from '@/lib/drive/filters'
+import {
+  UploadFileEntry,
+  extractDroppedEntries,
+  extractFileListEntries,
+  getFolderSegments,
+} from '@/lib/drive/folder-upload'
 import {
   createFolder,
   uploadFile,
@@ -49,6 +82,8 @@ import { MoveDialog } from '@/components/drive/MoveDialog'
 import { ShareDialog } from '@/components/drive/ShareDialog'
 import { PreviewDialog } from '@/components/drive/PreviewDialog'
 import { DeleteConfirmDialog } from '@/components/drive/DeleteConfirmDialog'
+import { BulkActionBar } from '@/components/drive/BulkActionBar'
+import { ItemDetailsDialog } from '@/components/drive/ItemDetailsDialog'
 
 export type DriveViewKind = 'root' | 'folder' | 'shared' | 'starred' | 'trash'
 
@@ -84,8 +119,12 @@ export function DriveView({
   }
 
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list')
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
+  const [bulkLoading, setBulkLoading] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState<FileTypeFilter>('all')
+  const [sortField, setSortField] = useState<SortField>('name')
+  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
   const [globalResults, setGlobalResults] = useState<DriveItem[] | null>(null)
   const [searchingGlobal, setSearchingGlobal] = useState(false)
 
@@ -93,16 +132,18 @@ export function DriveView({
   const [isDragging, setIsDragging] = useState(false)
   const dragCounterRef = useRef(0)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const folderInputRef = useRef<HTMLInputElement>(null)
   const [uploadItems, setUploadItems] = useState<UploadItem[]>([])
 
   // Dialog states
   const [createFolderOpen, setCreateFolderOpen] = useState(false)
   const [renameTarget, setRenameTarget] = useState<DriveItem | null>(null)
-  const [moveTarget, setMoveTarget] = useState<DriveItem | null>(null)
+  const [moveTargets, setMoveTargets] = useState<DriveItem[]>([])
   const [shareTarget, setShareTarget] = useState<DriveItem | null>(null)
   const [previewTarget, setPreviewTarget] = useState<DriveItem | null>(null)
-  const [trashTarget, setTrashTarget] = useState<DriveItem | null>(null)
-  const [permDeleteTarget, setPermDeleteTarget] = useState<DriveItem | null>(null)
+  const [detailsTarget, setDetailsTarget] = useState<DriveItem | null>(null)
+  const [trashTargets, setTrashTargets] = useState<DriveItem[]>([])
+  const [permDeleteTargets, setPermDeleteTargets] = useState<DriveItem[]>([])
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
 
   const isTrash = view === 'trash'
@@ -141,6 +182,15 @@ export function DriveView({
     }
   }, [searchQuery, isTrash])
 
+  function handleSortToggle(field: SortField) {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'))
+    } else {
+      setSortField(field)
+      setSortDirection(field === 'name' ? 'asc' : 'desc')
+    }
+  }
+
   // Aktif gösterilecek kaynak liste (global arama varsa onu, yoksa yerel filtreyi kullan)
   const displayedDriveItems = useMemo(() => {
     const trimmed = searchQuery.trim().toLowerCase()
@@ -151,12 +201,12 @@ export function DriveView({
             trimmed ? item.name.toLowerCase().includes(trimmed) : true
           )
 
-    return [...source].sort((a, b) => {
-      if (a.kind === 'folder' && b.kind !== 'folder') return -1
-      if (a.kind !== 'folder' && b.kind === 'folder') return 1
-      return a.name.localeCompare(b.name, 'tr', { sensitivity: 'base' })
-    })
-  }, [localItems, globalResults, searchQuery])
+    const typeFiltered = source.filter((item) =>
+      matchesTypeFilter(item, typeFilter)
+    )
+
+    return sortDriveItems(typeFiltered, sortField, sortDirection)
+  }, [localItems, globalResults, searchQuery, typeFilter, sortField, sortDirection])
 
   const itemById = useMemo(() => {
     const map = new Map<string, DriveItem>()
@@ -180,35 +230,123 @@ export function DriveView({
     [displayedDriveItems]
   )
 
+  const selectedDriveItems = useMemo(
+    () =>
+      displayedDriveItems.filter((item) => selectedIds.has(item.id)),
+    [displayedDriveItems, selectedIds]
+  )
+
+  const allSelected =
+    fileItems.length > 0 && selectedDriveItems.length === fileItems.length
+
+  function handleToggleSelect(id: string, selected: boolean) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (selected) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  }
+
+  function handleToggleSelectAll(checked: boolean) {
+    if (checked) {
+      setSelectedIds(new Set(fileItems.map((f) => f.id)))
+    } else {
+      setSelectedIds(new Set())
+    }
+  }
+
+  // Escape ile seçimi temizle
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape' && selectedIds.size > 0) {
+        setSelectedIds(new Set())
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [selectedIds.size])
+
   // ---------------------------------------------------------------------------
-  // DOSYA YÜKLEME (Buton + Sürükle-Bırak)
+  // DOSYA VE KLASÖR YÜKLEME (Buton + Sürükle-Bırak)
   // ---------------------------------------------------------------------------
 
-  async function handleFilesUpload(fileList: FileList | File[]) {
-    const files = Array.from(fileList)
-    if (files.length === 0) return
+  async function handleUploadEntries(entries: UploadFileEntry[]) {
+    if (entries.length === 0) return
 
-    const batchEntries: { tempId: string; file: File }[] = files.map((file) => ({
+    const batchEntries = entries.map((entry) => ({
       tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      file,
+      entry,
     }))
 
     setUploadItems((prev) => [
-      ...batchEntries.map(({ tempId, file }) => ({
+      ...batchEntries.map(({ tempId, entry }) => ({
         id: tempId,
-        name: file.name,
-        type: resolveFileType('file', file.type, file.name),
+        name: entry.relativePath || entry.file.name,
+        type: resolveFileType('file', entry.file.type, entry.file.name),
         progress: 5,
         status: 'uploading' as const,
-        size: formatFileSize(file.size),
+        size: formatFileSize(entry.file.size),
       })),
       ...prev,
     ])
 
+    const folderCache = new Map<string, string>()
     let successCount = 0
 
-    for (const { tempId, file } of batchEntries) {
-      const res = await uploadFile(file, currentFolderId, (percent) => {
+    async function ensureFolderPath(segments: string[]): Promise<{
+      folderId: string | null
+      error?: string
+    }> {
+      let parentId: string | null = currentFolderId
+      let pathKey = ''
+
+      for (const segment of segments) {
+        pathKey = pathKey ? `${pathKey}/${segment}` : segment
+        const cached = folderCache.get(pathKey)
+        if (cached) {
+          parentId = cached
+          continue
+        }
+
+        const res = await createFolder(segment, parentId)
+        if (res.error || !res.data) {
+          return {
+            folderId: null,
+            error: res.error || `"${segment}" klasörü oluşturulamadı.`,
+          }
+        }
+
+        folderCache.set(pathKey, res.data.id)
+        if (parentId === currentFolderId) {
+          setLocalItems((prev) => [res.data!, ...prev])
+        }
+        parentId = res.data.id
+      }
+
+      return { folderId: parentId }
+    }
+
+    for (const { tempId, entry } of batchEntries) {
+      const segments = getFolderSegments(entry.relativePath)
+      let targetParentId = currentFolderId
+
+      if (segments.length > 0) {
+        const ensured = await ensureFolderPath(segments)
+        if (ensured.error) {
+          setUploadItems((prev) =>
+            prev.map((u) =>
+              u.id === tempId
+                ? { ...u, status: 'error', errorMessage: ensured.error }
+                : u
+            )
+          )
+          continue
+        }
+        targetParentId = ensured.folderId
+      }
+
+      const res = await uploadFile(entry.file, targetParentId, (percent) => {
         setUploadItems((prev) =>
           prev.map((u) => (u.id === tempId ? { ...u, progress: percent } : u))
         )
@@ -234,7 +372,9 @@ export function DriveView({
             u.id === tempId ? { ...u, progress: 100, status: 'completed' } : u
           )
         )
-        setLocalItems((prev) => [res.data!, ...prev])
+        if (targetParentId === currentFolderId) {
+          setLocalItems((prev) => [res.data!, ...prev])
+        }
       }
     }
 
@@ -278,15 +418,16 @@ export function DriveView({
     }
   }
 
-  function handleDrop(e: React.DragEvent) {
+  async function handleDrop(e: React.DragEvent) {
     if (!canUpload) return
     e.preventDefault()
     e.stopPropagation()
     dragCounterRef.current = 0
     setIsDragging(false)
 
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      void handleFilesUpload(e.dataTransfer.files)
+    const entries = await extractDroppedEntries(e.dataTransfer)
+    if (entries.length > 0) {
+      void handleUploadEntries(entries)
     }
   }
 
@@ -403,47 +544,149 @@ export function DriveView({
   }
 
   async function handleMove(
-    item: DriveItem,
+    targets: DriveItem[],
     targetParentId: string | null
   ): Promise<string | null> {
-    const res = await moveItem(item.id, targetParentId)
-    if (res.error) {
-      return res.error
+    let firstError: string | null = null
+    const movedIds = new Set<string>()
+
+    for (const target of targets) {
+      const res = await moveItem(target.id, targetParentId)
+      if (res.error) {
+        if (!firstError) firstError = res.error
+      } else {
+        movedIds.add(target.id)
+      }
     }
 
-    if (targetParentId !== currentFolderId) {
-      setLocalItems((prev) => prev.filter((i) => i.id !== item.id))
+    if (movedIds.size > 0) {
+      if (targetParentId !== currentFolderId) {
+        setLocalItems((prev) => prev.filter((i) => !movedIds.has(i.id)))
+      }
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        movedIds.forEach((id) => next.delete(id))
+        return next
+      })
+      toast({
+        title: movedIds.size === 1 ? 'Öğe taşındı' : `${movedIds.size} öğe taşındı`,
+        description:
+          movedIds.size === 1
+            ? `"${targets[0].name}" yeni konumuna taşındı.`
+            : 'Seçili öğeler yeni konumuna taşındı.',
+        variant: 'success',
+      })
+      router.refresh()
     }
 
-    toast({
-      title: 'Öğe taşındı',
-      description: `"${item.name}" yeni konumuna taşındı.`,
-      variant: 'success',
+    return firstError
+  }
+
+  async function handleBulkStar() {
+    if (selectedDriveItems.length === 0) return
+    setBulkLoading(true)
+    const shouldStar = selectedDriveItems.some((i) => !i.starred)
+    const targetIds = new Set(selectedDriveItems.map((i) => i.id))
+
+    setLocalItems((prev) => {
+      if (view === 'starred' && !shouldStar) {
+        return prev.filter((i) => !targetIds.has(i.id))
+      }
+      return prev.map((i) =>
+        targetIds.has(i.id) ? { ...i, starred: shouldStar } : i
+      )
     })
+
+    let failed = 0
+    for (const item of selectedDriveItems) {
+      const res = await toggleStarItem(item.id, shouldStar)
+      if (res.error) failed += 1
+    }
+
+    setBulkLoading(false)
+    if (failed > 0) {
+      setLocalItems(items)
+      toast({
+        title: 'Bazı öğeler güncellenemedi',
+        variant: 'error',
+      })
+    } else {
+      toast({
+        title: shouldStar
+          ? `${selectedDriveItems.length} öğe yıldızlandı`
+          : `${selectedDriveItems.length} öğeden yıldız kaldırıldı`,
+        variant: 'default',
+      })
+      setSelectedIds(new Set())
+    }
     router.refresh()
-    return null
+  }
+
+  async function handleBulkRestore() {
+    if (selectedDriveItems.length === 0) return
+    setBulkLoading(true)
+    const restoredIds = new Set<string>()
+    let failed = 0
+
+    for (const item of selectedDriveItems) {
+      const res = await restoreItem(item.id)
+      if (res.error) failed += 1
+      else restoredIds.add(item.id)
+    }
+
+    setBulkLoading(false)
+    if (restoredIds.size > 0) {
+      setLocalItems((prev) => prev.filter((i) => !restoredIds.has(i.id)))
+      setSelectedIds(new Set())
+      toast({
+        title: `${restoredIds.size} öğe geri yüklendi`,
+        variant: 'success',
+      })
+      router.refresh()
+    }
+    if (failed > 0) {
+      toast({
+        title: 'Bazı öğeler geri yüklenemedi',
+        variant: 'error',
+      })
+    }
   }
 
   async function handleConfirmTrash() {
-    if (!trashTarget) return
-    const target = trashTarget
-    const res = await trashItem(target.id)
-    if (res.error) {
+    if (trashTargets.length === 0) return
+    const trashedIds = new Set<string>()
+    let lastError: string | null = null
+
+    for (const target of trashTargets) {
+      const res = await trashItem(target.id)
+      if (res.error) lastError = res.error
+      else trashedIds.add(target.id)
+    }
+
+    if (trashedIds.size > 0) {
+      setLocalItems((prev) => prev.filter((i) => !trashedIds.has(i.id)))
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        trashedIds.forEach((id) => next.delete(id))
+        return next
+      })
+      toast({
+        title: 'Çöp kutusuna taşındı',
+        description:
+          trashedIds.size === 1
+            ? `"${trashTargets[0].name}" çöp kutusuna taşındı.`
+            : `${trashedIds.size} öğe çöp kutusuna taşındı.`,
+        variant: 'default',
+      })
+      router.refresh()
+    }
+    if (lastError) {
       toast({
         title: 'Çöp kutusuna taşınamadı',
-        description: res.error,
+        description: lastError,
         variant: 'error',
       })
-      return
     }
-    setLocalItems((prev) => prev.filter((i) => i.id !== target.id))
-    if (selectedId === target.id) setSelectedId(null)
-    toast({
-      title: 'Çöp kutusuna taşındı',
-      description: `"${target.name}" çöp kutusuna taşındı.`,
-      variant: 'default',
-    })
-    router.refresh()
   }
 
   async function handleRestore(file: FileItem) {
@@ -470,24 +713,39 @@ export function DriveView({
   }
 
   async function handleConfirmPermanentDelete() {
-    if (!permDeleteTarget) return
-    const target = permDeleteTarget
-    const res = await permanentDeleteItem(target)
-    if (res.error) {
+    if (permDeleteTargets.length === 0) return
+    const deletedIds = new Set<string>()
+    let lastError: string | null = null
+
+    for (const target of permDeleteTargets) {
+      const res = await permanentDeleteItem(target)
+      if (res.error) lastError = res.error
+      else deletedIds.add(target.id)
+    }
+
+    if (deletedIds.size > 0) {
+      setLocalItems((prev) => prev.filter((i) => !deletedIds.has(i.id)))
+      setSelectedIds((prev) => {
+        const next = new Set(prev)
+        deletedIds.forEach((id) => next.delete(id))
+        return next
+      })
+      toast({
+        title:
+          deletedIds.size === 1
+            ? 'Kalıcı olarak silindi'
+            : `${deletedIds.size} öğe kalıcı olarak silindi`,
+        variant: 'default',
+      })
+      router.refresh()
+    }
+    if (lastError) {
       toast({
         title: 'Silinemedi',
-        description: res.error,
+        description: lastError,
         variant: 'error',
       })
-      return
     }
-    setLocalItems((prev) => prev.filter((i) => i.id !== target.id))
-    if (selectedId === target.id) setSelectedId(null)
-    toast({
-      title: 'Kalıcı olarak silindi',
-      variant: 'default',
-    })
-    router.refresh()
   }
 
   async function handleConfirmEmptyTrash() {
@@ -501,7 +759,7 @@ export function DriveView({
       return
     }
     setLocalItems([])
-    setSelectedId(null)
+    setSelectedIds(new Set())
     toast({
       title: 'Çöp kutusu boşaltıldı',
       variant: 'default',
@@ -519,7 +777,7 @@ export function DriveView({
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Gizli Dosya Seçici */}
+      {/* Gizli Dosya ve Klasör Seçicileri */}
       <input
         ref={fileInputRef}
         type="file"
@@ -527,7 +785,20 @@ export function DriveView({
         className="hidden"
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
-            void handleFilesUpload(e.target.files)
+            void handleUploadEntries(extractFileListEntries(e.target.files))
+            e.target.value = ''
+          }
+        }}
+      />
+      <input
+        ref={folderInputRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: '' } as React.InputHTMLAttributes<HTMLInputElement>)}
+        className="hidden"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            void handleUploadEntries(extractFileListEntries(e.target.files))
             e.target.value = ''
           }
         }}
@@ -583,6 +854,24 @@ export function DriveView({
             />
           </div>
 
+          <div className="w-32 shrink-0">
+            <Select
+              value={typeFilter}
+              onValueChange={(v) => setTypeFilter(v as FileTypeFilter)}
+            >
+              <SelectTrigger aria-label="Dosya türü filtresi">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FILE_TYPE_FILTER_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           {canUpload && (
             <div className="flex items-center gap-1.5">
               <Button
@@ -594,15 +883,25 @@ export function DriveView({
                 <FolderPlus className="h-3.5 w-3.5" strokeWidth={1.75} />
                 <span>Yeni klasör</span>
               </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                <UploadCloud className="h-3.5 w-3.5" strokeWidth={1.75} />
-                <span>Dosya yükle</span>
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="primary" size="sm">
+                    <UploadCloud className="h-3.5 w-3.5" strokeWidth={1.75} />
+                    <span>Yükle</span>
+                    <ChevronDown className="h-3 w-3 opacity-80" strokeWidth={1.75} />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => fileInputRef.current?.click()}>
+                    <FileUp className="h-3.5 w-3.5 mr-2 text-text-tertiary" strokeWidth={1.75} />
+                    Dosya yükle
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => folderInputRef.current?.click()}>
+                    <FolderUp className="h-3.5 w-3.5 mr-2 text-text-tertiary" strokeWidth={1.75} />
+                    Klasör yükle
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           )}
 
@@ -685,7 +984,7 @@ export function DriveView({
         {/* Boş Durum (EmptyState) */}
         {!loading && !searchingGlobal && !error && fileItems.length === 0 && (
           <div className="flex-1 flex items-center justify-center py-12">
-            {isSearching ? (
+            {isSearching || typeFilter !== 'all' ? (
               <EmptyState
                 icon={
                   <Search
@@ -694,7 +993,21 @@ export function DriveView({
                   />
                 }
                 title="Sonuç bulunamadı"
-                description="Farklı bir anahtar kelime ile tekrar deneyin."
+                description="Farklı bir arama veya filtre seçeneği ile tekrar deneyin."
+                action={
+                  typeFilter !== 'all' ? (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => {
+                        setTypeFilter('all')
+                        handleSearchChange('')
+                      }}
+                    >
+                      Filtreyi temizle
+                    </Button>
+                  ) : undefined
+                }
                 className="w-full max-w-sm"
               />
             ) : (
@@ -728,18 +1041,76 @@ export function DriveView({
         {/* Dolu Liste / Izgara Durumu */}
         {!loading && !searchingGlobal && !error && fileItems.length > 0 && (
           <>
+            <BulkActionBar
+              selectedCount={selectedDriveItems.length}
+              isTrash={isTrash}
+              loading={bulkLoading}
+              onClearSelection={() => setSelectedIds(new Set())}
+              onBulkStar={() => void handleBulkStar()}
+              onBulkMove={() => setMoveTargets(selectedDriveItems)}
+              onBulkTrash={() => setTrashTargets(selectedDriveItems)}
+              onBulkRestore={() => void handleBulkRestore()}
+              onBulkPermanentDelete={() => setPermDeleteTargets(selectedDriveItems)}
+            />
+
             {viewMode === 'list' ? (
               <div className="flex flex-col min-w-0">
                 {/* Tablo Başlık Satırı */}
                 <div className="flex items-center h-8 px-3 gap-3 text-[11px] font-medium text-text-tertiary border-b border-border-subtle select-none">
-                  <div className="w-4 shrink-0" />
+                  <div className="w-4 shrink-0 flex items-center">
+                    <Checkbox
+                      checked={allSelected}
+                      onCheckedChange={(checked) =>
+                        handleToggleSelectAll(Boolean(checked))
+                      }
+                      aria-label="Tümünü seç"
+                    />
+                  </div>
                   <div className="w-5 shrink-0" />
-                  <div className="flex-1 min-w-0">Ad</div>
+                  <div className="flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('name')}
+                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors focus-ring rounded-[4px]"
+                    >
+                      <span>Ad</span>
+                      {sortField === 'name' &&
+                        (sortDirection === 'asc' ? (
+                          <ArrowUp className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ) : (
+                          <ArrowDown className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ))}
+                    </button>
+                  </div>
                   <div className="w-28 shrink-0 hidden sm:block">
-                    Değiştirilme
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('updated_at')}
+                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors focus-ring rounded-[4px]"
+                    >
+                      <span>Değiştirilme</span>
+                      {sortField === 'updated_at' &&
+                        (sortDirection === 'asc' ? (
+                          <ArrowUp className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ) : (
+                          <ArrowDown className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ))}
+                    </button>
                   </div>
                   <div className="w-20 shrink-0 text-right hidden md:block">
-                    Boyut
+                    <button
+                      type="button"
+                      onClick={() => handleSortToggle('size')}
+                      className="inline-flex items-center gap-1 hover:text-text-primary transition-colors focus-ring rounded-[4px]"
+                    >
+                      <span>Boyut</span>
+                      {sortField === 'size' &&
+                        (sortDirection === 'asc' ? (
+                          <ArrowUp className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ) : (
+                          <ArrowDown className="h-3 w-3 text-text-secondary" strokeWidth={1.75} />
+                        ))}
+                    </button>
                   </div>
                   <div className="w-24 shrink-0" />
                 </div>
@@ -752,18 +1123,19 @@ export function DriveView({
                       <FileRow
                         key={file.id}
                         file={file}
-                        selected={selectedId === file.id}
+                        selected={selectedIds.has(file.id)}
                         isTrash={isTrash}
-                        onSelect={(sel) => setSelectedId(sel ? file.id : null)}
+                        onSelect={(sel) => handleToggleSelect(file.id, sel)}
                         onOpen={handleOpen}
                         onDownload={() => raw && void handleDownloadItem(raw)}
                         onShare={() => raw && setShareTarget(raw)}
                         onRename={() => raw && setRenameTarget(raw)}
                         onToggleStar={handleToggleStar}
-                        onMove={() => raw && setMoveTarget(raw)}
-                        onDelete={() => raw && setTrashTarget(raw)}
+                        onMove={() => raw && setMoveTargets([raw])}
+                        onDetails={() => raw && setDetailsTarget(raw)}
+                        onDelete={() => raw && setTrashTargets([raw])}
                         onRestore={handleRestore}
-                        onPermanentDelete={() => raw && setPermDeleteTarget(raw)}
+                        onPermanentDelete={() => raw && setPermDeleteTargets([raw])}
                       />
                     )
                   })}
@@ -778,18 +1150,19 @@ export function DriveView({
                     <FileCard
                       key={file.id}
                       file={file}
-                      selected={selectedId === file.id}
+                      selected={selectedIds.has(file.id)}
                       isTrash={isTrash}
-                      onSelect={(sel) => setSelectedId(sel ? file.id : null)}
+                      onSelect={(sel) => handleToggleSelect(file.id, sel)}
                       onOpen={handleOpen}
                       onDownload={() => raw && void handleDownloadItem(raw)}
                       onShare={() => raw && setShareTarget(raw)}
                       onRename={() => raw && setRenameTarget(raw)}
                       onToggleStar={handleToggleStar}
-                      onMove={() => raw && setMoveTarget(raw)}
-                      onDelete={() => raw && setTrashTarget(raw)}
+                      onMove={() => raw && setMoveTargets([raw])}
+                      onDetails={() => raw && setDetailsTarget(raw)}
+                      onDelete={() => raw && setTrashTargets([raw])}
                       onRestore={handleRestore}
-                      onPermanentDelete={() => raw && setPermDeleteTarget(raw)}
+                      onPermanentDelete={() => raw && setPermDeleteTargets([raw])}
                     />
                   )
                 })}
@@ -823,11 +1196,11 @@ export function DriveView({
       />
 
       <MoveDialog
-        key={moveTarget?.id ?? 'move'}
-        item={moveTarget}
-        open={moveTarget !== null}
+        key={moveTargets.map((i) => i.id).join(',') || 'move'}
+        items={moveTargets}
+        open={moveTargets.length > 0}
         onOpenChange={(open) => {
-          if (!open) setMoveTarget(null)
+          if (!open) setMoveTargets([])
         }}
         onSubmit={handleMove}
       />
@@ -851,16 +1224,26 @@ export function DriveView({
         onDownload={(item) => void handleDownloadItem(item)}
       />
 
-      <DeleteConfirmDialog
-        open={trashTarget !== null}
+      <ItemDetailsDialog
+        item={detailsTarget}
+        open={detailsTarget !== null}
         onOpenChange={(open) => {
-          if (!open) setTrashTarget(null)
+          if (!open) setDetailsTarget(null)
+        }}
+        onShare={(item) => setShareTarget(item)}
+        onDownload={(item) => void handleDownloadItem(item)}
+      />
+
+      <DeleteConfirmDialog
+        open={trashTargets.length > 0}
+        onOpenChange={(open) => {
+          if (!open) setTrashTargets([])
         }}
         title="Çöp kutusuna taşı"
         description={
-          trashTarget
-            ? `"${trashTarget.name}" çöp kutusuna taşınacak.`
-            : 'Bu öğe çöp kutusuna taşınacak.'
+          trashTargets.length === 1
+            ? `"${trashTargets[0].name}" çöp kutusuna taşınacak.`
+            : `${trashTargets.length} öğe çöp kutusuna taşınacak.`
         }
         confirmLabel="Çöp kutusuna taşı"
         destructive
@@ -868,15 +1251,15 @@ export function DriveView({
       />
 
       <DeleteConfirmDialog
-        open={permDeleteTarget !== null}
+        open={permDeleteTargets.length > 0}
         onOpenChange={(open) => {
-          if (!open) setPermDeleteTarget(null)
+          if (!open) setPermDeleteTargets([])
         }}
         title="Kalıcı olarak sil"
         description={
-          permDeleteTarget
-            ? `"${permDeleteTarget.name}" kalıcı olarak silinecek. Bu işlem geri alınamaz.`
-            : 'Bu öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.'
+          permDeleteTargets.length === 1
+            ? `"${permDeleteTargets[0].name}" kalıcı olarak silinecek. Bu işlem geri alınamaz.`
+            : `${permDeleteTargets.length} öğe kalıcı olarak silinecek. Bu işlem geri alınamaz.`
         }
         confirmLabel="Kalıcı olarak sil"
         destructive

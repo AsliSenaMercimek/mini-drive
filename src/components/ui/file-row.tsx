@@ -10,6 +10,7 @@ import {
   FolderInput,
   Trash2,
   RotateCcw,
+  Info,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -51,6 +52,7 @@ export interface FileRowProps {
   onRename?: (file: FileItem) => void;
   onToggleStar?: (file: FileItem) => void;
   onMove?: (file: FileItem) => void;
+  onDetails?: (file: FileItem) => void;
   onDelete?: (file: FileItem) => void;
   onRestore?: (file: FileItem) => void;
   onPermanentDelete?: (file: FileItem) => void;
@@ -68,6 +70,7 @@ export function FileRow({
   onRename,
   onToggleStar,
   onMove,
+  onDetails,
   onDelete,
   onRestore,
   onPermanentDelete,
@@ -260,6 +263,12 @@ export function FileRow({
                     Taşı
                   </DropdownMenuItem>
                 )}
+                {onDetails && (
+                  <DropdownMenuItem onClick={() => onDetails(file)}>
+                    <Info className="h-3.5 w-3.5 mr-2 text-text-tertiary" strokeWidth={1.75} />
+                    Ayrıntılar
+                  </DropdownMenuItem>
+                )}
                 {onDelete && (
                   <>
                     <DropdownMenuSeparator />
@@ -332,6 +341,12 @@ export function FileRow({
               <ContextMenuItem onClick={() => onMove(file)}>
                 <FolderInput className="h-3.5 w-3.5 mr-2 text-text-tertiary" strokeWidth={1.75} />
                 Taşı
+              </ContextMenuItem>
+            )}
+            {onDetails && (
+              <ContextMenuItem onClick={() => onDetails(file)}>
+                <Info className="h-3.5 w-3.5 mr-2 text-text-tertiary" strokeWidth={1.75} />
+                Ayrıntılar
               </ContextMenuItem>
             )}
             {onDelete && (
