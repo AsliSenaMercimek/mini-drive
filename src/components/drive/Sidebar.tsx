@@ -10,10 +10,19 @@ import { cn } from '@/lib/utils'
 
 interface SidebarProps {
   className?: string
+  usedBytes?: number
+  totalBytes?: number
   onItemClick?: () => void
 }
 
-export function Sidebar({ className, onItemClick }: SidebarProps) {
+const DEFAULT_TOTAL_BYTES = 15 * 1024 * 1024 * 1024 // 15 GB
+
+export function Sidebar({
+  className,
+  usedBytes = 0,
+  totalBytes = DEFAULT_TOTAL_BYTES,
+  onItemClick,
+}: SidebarProps) {
   const pathname = usePathname()
 
   const isMyDrive = pathname === '/drive' || pathname.startsWith('/drive/folder')
@@ -63,11 +72,11 @@ export function Sidebar({ className, onItemClick }: SidebarProps) {
         </Link>
       </nav>
 
-      {/* Alt Kısım: StorageMeter (Sahte değerle) */}
+      {/* Alt Kısım: StorageMeter */}
       <div className="pt-4">
         <StorageMeter
-          usedBytes={3.8 * 1024 * 1024 * 1024} // 3.8 GB
-          totalBytes={15 * 1024 * 1024 * 1024} // 15 GB
+          usedBytes={usedBytes}
+          totalBytes={totalBytes}
           planName="Ücretsiz"
         />
       </div>

@@ -8,6 +8,31 @@ export interface FetchResult {
   error: string | null
 }
 
+export async function getStorageUsage(userId: string): Promise<number> {
+  const supabase = await createClient()
+  try {
+    const { data, error } = await supabase
+      .from('items')
+      .select('size')
+      .eq('owner_id', userId)
+      .eq('kind', 'file')
+
+    if (!error && data) {
+      return data.reduce((sum, row) => sum + (Number(row.size) || 0), 0)
+    }
+
+    return DEFAULT_SEED_ITEMS.reduce(
+      (sum, item) => sum + (item.kind === 'file' ? item.size ?? 0 : 0),
+      0
+    )
+  } catch {
+    return DEFAULT_SEED_ITEMS.reduce(
+      (sum, item) => sum + (item.kind === 'file' ? item.size ?? 0 : 0),
+      0
+    )
+  }
+}
+
 export async function getDriveItems(params: {
   userId: string
   folderId?: string | null

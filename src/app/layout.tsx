@@ -16,8 +16,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mini Drive - Tasarım Sistemi",
-  description: "Mini Drive için sakin, hızlı ve güvenilir arayüz sistemi.",
+  title: "Mini Drive",
+  description: "Dosyalarınızı güvenle saklayın, düzenleyin ve paylaşın.",
 };
 
 export default function RootLayout({

@@ -8,6 +8,7 @@ export interface DriveItem {
   kind: 'file' | 'folder';
   mime_type?: string | null;
   size?: number | null;
+  storage_path?: string | null;
   starred: boolean;
   trashed_at?: string | null;
   created_at: string;

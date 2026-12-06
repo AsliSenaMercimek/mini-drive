@@ -198,10 +198,10 @@ mini-drive/
 - [x] PostgreSQL Şeması, İndeksler ve Recursive CTE RLS Yetkilendirmesi
 - [x] Supabase Storage Bucket & Storage RLS politikaları
 - [x] Türkçe kimlik doğrulama arayüzü (Giriş & Kayıt)
-- [ ] Sürükle-Bırak (Drag & Drop) dosya ve klasör yükleme
-- [ ] Dosya önizleme (Görseller, PDF, Video, Kod dosyaları)
-- [ ] Kullanıcılar arası dosya/klasör paylaşım modalı
-- [ ] Dosya arama ve filtreleme motoru
+- [x] Sürükle-Bırak (Drag & Drop) dosya ve klasör yükleme
+- [x] Dosya önizleme (Görseller, PDF, Video, Kod dosyaları)
+- [x] Kullanıcılar arası dosya/klasör paylaşım modalı
+- [x] Dosya arama ve filtreleme motoru
 
 ---
 

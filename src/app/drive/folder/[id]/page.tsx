@@ -28,9 +28,11 @@ export default async function FolderPage({ params }: FolderPageProps) {
     <DriveView
       items={items}
       breadcrumbs={breadcrumbs}
+      currentFolderId={id}
+      view="folder"
       error={error}
       emptyTitle="Bu klasörde henüz dosya yok"
-      emptyDescription="Dosya yüklemek için yukarıdaki Dosya Yükle butonunu kullanabilir veya yeni bir klasör oluşturabilirsiniz."
+      emptyDescription="Dosya yüklemek için yukarıdaki Dosya yükle butonunu kullanabilir veya yeni bir klasör oluşturabilirsiniz."
     />
   )
 }

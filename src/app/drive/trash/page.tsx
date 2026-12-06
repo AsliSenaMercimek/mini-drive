@@ -23,6 +23,7 @@ export default async function TrashPage() {
     <DriveView
       items={items}
       breadcrumbs={breadcrumbs}
+      view="trash"
       error={error}
       emptyTitle="Çöp kutusu boş"
       emptyDescription="Sildiğiniz dosya ve klasörler burada saklanır."

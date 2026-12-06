@@ -23,6 +23,7 @@ export default async function StarredPage() {
     <DriveView
       items={items}
       breadcrumbs={breadcrumbs}
+      view="starred"
       error={error}
       emptyTitle="Yıldızlı öğe yok"
       emptyDescription="Hızlı erişmek istediğiniz dosya ve klasörleri yıldızlayarak buraya ekleyebilirsiniz."

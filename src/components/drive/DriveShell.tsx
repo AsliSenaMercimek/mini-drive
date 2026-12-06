@@ -9,10 +9,11 @@ import { IconButton } from '@/components/ui/icon-button'
 
 interface DriveShellProps {
   userEmail?: string | null
+  usedBytes?: number
   children: React.ReactNode
 }
 
-export function DriveShell({ userEmail, children }: DriveShellProps) {
+export function DriveShell({ userEmail, usedBytes = 0, children }: DriveShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   return (
@@ -25,7 +26,10 @@ export function DriveShell({ userEmail, children }: DriveShellProps) {
 
       <div className="flex-1 flex w-full overflow-hidden relative">
         {/* Masaüstü Sidebar (240px, belirgin kenarlık yok, bg-bg-subtle) */}
-        <Sidebar className="hidden md:flex border-r border-border-subtle/50" />
+        <Sidebar
+          usedBytes={usedBytes}
+          className="hidden md:flex border-r border-border-subtle/50"
+        />
 
         {/* Mobil Drawer Sidebar */}
         {mobileMenuOpen && (
@@ -53,6 +57,7 @@ export function DriveShell({ userEmail, children }: DriveShellProps) {
               </div>
 
               <Sidebar
+                usedBytes={usedBytes}
                 className="w-full flex-1"
                 onItemClick={() => setMobileMenuOpen(false)}
               />

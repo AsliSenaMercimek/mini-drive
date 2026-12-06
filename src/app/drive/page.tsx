@@ -23,9 +23,11 @@ export default async function DrivePage() {
     <DriveView
       items={items}
       breadcrumbs={breadcrumbs}
+      currentFolderId={null}
+      view="root"
       error={error}
       emptyTitle="Bu klasörde henüz dosya yok"
-      emptyDescription="Dosya yüklemek için yukarıdaki Dosya Yükle butonunu kullanabilir veya yeni bir klasör oluşturabilirsiniz."
+      emptyDescription="Dosya yüklemek için yukarıdaki Dosya yükle butonunu kullanabilir veya yeni bir klasör oluşturabilirsiniz."
     />
   )
 }

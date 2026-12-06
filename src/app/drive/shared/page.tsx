@@ -23,6 +23,7 @@ export default async function SharedPage() {
     <DriveView
       items={items}
       breadcrumbs={breadcrumbs}
+      view="shared"
       error={error}
       emptyTitle="Benimle paylaşılan dosya yok"
       emptyDescription="Diğer kullanıcıların sizinle paylaştığı dosyalar burada görünür."
